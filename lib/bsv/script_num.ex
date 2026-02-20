@@ -11,8 +11,15 @@ defmodule BSV.ScriptNum do
   @typedoc "ScriptNum binary"
   @type t() :: binary()
 
+  # BSV post-Genesis: no consensus limit on script number size.
+  # Set a generous default to prevent memory abuse while allowing all valid scripts.
+  @default_max_size 750_000
+
   @doc """
   Decodes the given ScriptNum binary into an integer.
+
+  Accepts an optional `max_size` (in bytes) to enforce consensus limits.
+  Defaults to #{@default_max_size} bytes.
 
   ## Examples
 
@@ -25,9 +32,13 @@ defmodule BSV.ScriptNum do
       iex> BSV.ScriptNum.decode(<<0, 232, 118, 72, 23>>)
       100_000_000_000
   """
-  @spec decode(binary()) :: integer()
-  def decode(<<>>), do: 0
-  def decode(bin) when is_binary(bin) do
+  @spec decode(binary(), non_neg_integer()) :: integer()
+  def decode(bin, max_size \\ @default_max_size)
+  def decode(<<>>, _max_size), do: 0
+  def decode(bin, max_size) when is_binary(bin) do
+    if byte_size(bin) > max_size do
+      raise ArgumentError, "ScriptNum exceeds maximum size of #{max_size} bytes"
+    end
     bin
     |> reverse_bin()
     |> decode_num()
