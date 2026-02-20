@@ -252,7 +252,7 @@ defmodule BSV.Sig do
   defp update_tx_outputs(outputs, vin, sighash_type)
     when sighash_single?(sighash_type)
     and length(outputs) <= vin,
-    do: raise ArgumentError, "input out of txout range"
+    do: raise(ArgumentError, "input out of txout range")
 
   defp update_tx_outputs(outputs, vin, sighash_type)
     when sighash_single?(sighash_type)
