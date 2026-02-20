@@ -49,4 +49,10 @@ defmodule BSV.DecodeError do
   def message(%__MODULE__{reason: {:param_not_found, params}}),
     do: "Param not found: #{ inspect params }"
 
+  def message(%__MODULE__{reason: reason}) when is_binary(reason),
+    do: reason
+
+  def message(%__MODULE__{reason: reason}),
+    do: inspect(reason)
+
 end
