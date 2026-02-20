@@ -11,8 +11,13 @@ defmodule BSV.MerkleProof do
   The TSC Merkle proof standard describes a way of serialising a Merkle proof
   in a binary or json format, so network participants can share the proofs in
   a standardised format.
+
+  > ⚠️ **Security Note:** Bitcoin's Merkle tree does not distinguish leaf nodes
+  > from internal nodes. A crafted 64-byte "transaction" could collide with an
+  > internal node hash. Callers should verify that the subject transaction is
+  > well-formed (parseable) before accepting the proof as valid.
   """
-  use Bitwise
+  import Bitwise
   alias BSV.{BlockHeader, Hash, Serializable, Tx, VarInt}
   import BSV.Util, only: [decode: 2, encode: 2]
 

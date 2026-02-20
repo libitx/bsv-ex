@@ -37,7 +37,7 @@ defmodule BSV.Contract.P2PKH do
   alias BSV.PubKey
 
   @impl true
-  def locking_script(ctx, %{address: address}) do
+  def locking_script(ctx, %{address: %BSV.Address{} = address}) do
     ctx
     |> op_dup
     |> op_hash160
@@ -46,11 +46,17 @@ defmodule BSV.Contract.P2PKH do
     |> op_checksig
   end
 
+  def locking_script(_ctx, %{address: _}),
+    do: raise(ArgumentError, "expected a BSV.Address struct")
+
   @impl true
-  def unlocking_script(ctx, %{keypair: keypair}) do
+  def unlocking_script(ctx, %{keypair: %BSV.KeyPair{} = keypair}) do
     ctx
     |> sig(keypair.privkey)
     |> push(PubKey.to_binary(keypair.pubkey))
   end
+
+  def unlocking_script(_ctx, %{keypair: _}),
+    do: raise(ArgumentError, "expected a BSV.KeyPair struct")
 
 end

@@ -19,7 +19,7 @@ defmodule BSV.Sig do
   algorithm and then used to calculate the ECDSA signature. The resulting
   DER-encoded signature is appended with the sighash flag.
   """
-  use Bitwise
+  import Bitwise
   alias BSV.{Hash, OutPoint, PrivKey, PubKey, Script, Tx, TxIn, TxOut, VarInt}
 
   @typedoc "Sighash preimage"
@@ -171,8 +171,14 @@ defmodule BSV.Sig do
   def verify(signature, %Tx{} = tx, vin, %TxOut{} = txout, %PubKey{} = pubkey) do
     sig_length = byte_size(signature) - 1
     <<sig::binary-size(sig_length), sighash_type>> = signature
-    message = sighash(tx, vin, txout, sighash_type)
-    Curvy.verify(sig, message, PubKey.to_binary(pubkey), hash: false)
+
+    # BSV requires SIGHASH_FORKID on all signatures
+    if (sighash_type &&& @sighash_forkid) == 0 do
+      false
+    else
+      message = sighash(tx, vin, txout, sighash_type)
+      Curvy.verify(sig, message, PubKey.to_binary(pubkey), hash: false)
+    end
   end
 
   # Double hashes the outpoints of the transaction inputs
@@ -252,7 +258,7 @@ defmodule BSV.Sig do
   defp update_tx_outputs(outputs, vin, sighash_type)
     when sighash_single?(sighash_type)
     and length(outputs) <= vin,
-    do: raise ArgumentError, "input out of txout range"
+    do: raise(ArgumentError, "input out of txout range")
 
   defp update_tx_outputs(outputs, vin, sighash_type)
     when sighash_single?(sighash_type)

@@ -386,7 +386,7 @@ defmodule BSV.ExtKey do
     do: derive_pathlist(to_public(key), {:public, pathlist})
 
   defp derive_pathlist(%{privkey: nil}, {:private, _pathlist}),
-    do: raise ArgumentError, "Cannot derive private child from public parent"
+    do: raise(ArgumentError, "Cannot derive private child from public parent")
 
   defp derive_pathlist(key, {kind, [index | rest]}) do
     with {privkey, pubkey, child_chain} <- derive_key(key, index) do
@@ -419,7 +419,7 @@ defmodule BSV.ExtKey do
   end
 
   defp derive_key(%{privkey: nil}, index) when hardened?(index),
-    do: raise ArgumentError, "Cannot derive hardened public child"
+    do: raise(ArgumentError, "Cannot derive hardened public child")
 
   # Derives a key pair
   defp derive_keypair(
@@ -428,9 +428,16 @@ defmodule BSV.ExtKey do
   ) do
     curve_order = Curvy.Curve.secp256k1()[:n]
 
-    privkey = derived_key
+    child_d = derived_key
     |> Kernel.+(d)
     |> rem(curve_order)
+
+    # BIP-32: if derived key is zero or >= curve order, key is invalid
+    if child_d == 0 or derived_key >= curve_order do
+      raise ArgumentError, "invalid child key (zero or >= curve order per BIP-32)"
+    end
+
+    privkey = child_d
     |> :binary.encode_unsigned()
     |> pad_bytes()
     |> PrivKey.from_binary!()
@@ -442,9 +449,21 @@ defmodule BSV.ExtKey do
     <<derived_key::256, child_chain::binary>>,
     %{privkey: nil, pubkey: %PubKey{}} = extkey
   ) do
+    # BIP-32: derived_key must be < curve order
+    curve_order = Curvy.Curve.secp256k1()[:n]
+    if derived_key >= curve_order do
+      raise ArgumentError, "invalid child key (derived_key >= curve order per BIP-32)"
+    end
+
     point = Curvy.Curve.secp256k1()[:G]
     |> Point.mul(derived_key)
     |> Point.add(extkey.pubkey.point)
+
+    # BIP-32: result must not be point at infinity
+    # Curvy represents infinity as %Point{x: 0, y: 0} after Jacobian conversion
+    if point.x == 0 and point.y == 0 do
+      raise ArgumentError, "invalid child key (point at infinity per BIP-32)"
+    end
 
     {nil, %PubKey{point: point}, child_chain}
   end

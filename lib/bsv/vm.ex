@@ -16,7 +16,7 @@ defmodule BSV.VM do
   value on the top of the stack, it is a valid script. Otherwise it is invalid.
   This is known as a predicate - an equation that evaluates to true or false.
   """
-  use Bitwise
+  import Bitwise
   alias BSV.{PubKey, Script, ScriptNum, Sig, Tx, TxOut, Util}
 
   @default_opts %{}
@@ -588,8 +588,13 @@ defmodule BSV.VM do
 
   def op_split(%__MODULE__{stack: [top, val | stack]} = vm) do
     i = ScriptNum.decode(top)
-    <<a::binary-size(i), b::binary>> = val
-    put_in(vm.stack, [b, a | stack])
+
+    if i < 0 or i > byte_size(val) do
+      err(vm, "OP_SPLIT index out of range")
+    else
+      <<a::binary-size(i), b::binary>> = val
+      put_in(vm.stack, [b, a | stack])
+    end
   end
 
   @doc """
@@ -662,7 +667,7 @@ defmodule BSV.VM do
     and byte_size(a) == byte_size(b)
   do
     val = [:binary.bin_to_list(b), :binary.bin_to_list(a)]
-    |> List.zip()
+    |> Enum.zip()
     |> Enum.map(fn {b, a} -> b &&& a end)
     |> :binary.list_to_bin()
     put_in(vm.stack, [val | stack])
@@ -685,7 +690,7 @@ defmodule BSV.VM do
     and byte_size(a) == byte_size(b)
   do
     val = [:binary.bin_to_list(b), :binary.bin_to_list(a)]
-    |> List.zip()
+    |> Enum.zip()
     |> Enum.map(fn {b, a} -> b ||| a end)
     |> :binary.list_to_bin()
     put_in(vm.stack, [val | stack])
@@ -708,7 +713,7 @@ defmodule BSV.VM do
     and byte_size(a) == byte_size(b)
   do
     val = [:binary.bin_to_list(b), :binary.bin_to_list(a)]
-    |> List.zip()
+    |> Enum.zip()
     |> Enum.map(fn {b, a} -> bxor(b, a) end)
     |> :binary.list_to_bin()
     put_in(vm.stack, [val | stack])
@@ -869,8 +874,12 @@ defmodule BSV.VM do
     do: err(vm, "OP_DIV invalid stack length")
 
   def op_div(%__MODULE__{stack: [a, b | stack]} = vm) do
-    val = div(ScriptNum.decode(b), ScriptNum.decode(a))
-    put_in(vm.stack, [ScriptNum.encode(val) | stack])
+    case ScriptNum.decode(a) do
+      0 -> err(vm, "OP_DIV division by zero")
+      divisor ->
+        val = div(ScriptNum.decode(b), divisor)
+        put_in(vm.stack, [ScriptNum.encode(val) | stack])
+    end
   end
 
   @doc """
@@ -883,8 +892,12 @@ defmodule BSV.VM do
     do: err(vm, "OP_MOD invalid stack length")
 
   def op_mod(%__MODULE__{stack: [a, b | stack]} = vm) do
-    val = rem(ScriptNum.decode(b), ScriptNum.decode(a))
-    put_in(vm.stack, [ScriptNum.encode(val) | stack])
+    case ScriptNum.decode(a) do
+      0 -> err(vm, "OP_MOD division by zero")
+      divisor ->
+        val = rem(ScriptNum.decode(b), divisor)
+        put_in(vm.stack, [ScriptNum.encode(val) | stack])
+    end
   end
 
   @doc """
@@ -1183,7 +1196,14 @@ defmodule BSV.VM do
   } = vm)
     when is_integer(vin)
   do
-    if Sig.verify(signature, tx, vin, txout, PubKey.from_binary!(pubkey)),
+    result =
+      try do
+        Sig.verify(signature, tx, vin, txout, PubKey.from_binary!(pubkey))
+      rescue
+        _ -> false
+      end
+
+    if result,
       do: put_in(vm.stack, [<<1>> | stack]),
       else: put_in(vm.stack, [<<>> | stack])
   end
@@ -1282,7 +1302,11 @@ defmodule BSV.VM do
   # Evaluates whether the binary value is truthy
   defp true?(<<>>), do: false
   defp true?(<<0>>), do: false
-  defp true?(<<128>>), do: false
-  defp true?(_), do: true
+  defp true?(bin) when is_binary(bin) do
+    # Check for negative zero: all bytes zero except possibly 0x80 in MSB (last byte, little-endian)
+    size = byte_size(bin)
+    <<body::binary-size(size - 1), last>> = bin
+    not (last == 0x80 and body == :binary.copy(<<0>>, size - 1))
+  end
 
 end

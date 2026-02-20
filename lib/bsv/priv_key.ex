@@ -1,5 +1,11 @@
 defmodule BSV.PrivKey do
   @moduledoc """
+  > ⚠️ **Security Note:** Private key bytes are stored as immutable BEAM binaries
+  > and cannot be reliably zeroed from memory. Key material may persist in memory
+  > after use until garbage collected. For high-security applications, consider
+  > using `:crypto` engine key references or NIF-backed secure memory.
+  >
+
   A PrivKey is a data structure representing a Bitcoin private key.
 
   Internally, a private key is a secret 256-bit integer within the range of the
