@@ -68,10 +68,15 @@ defmodule BSV.Message do
     # iv and enc_key used in AES, mac_key used in HMAC
     <<iv::binary-16, enc_key::binary-16, mac_key::binary-32>> = key_hash
 
-    with ^mac <- Hash.sha256_hmac("BIE1" <> ephemeral_pubkey <> ciphertext, mac_key),
-         msg when is_binary(msg) <- :crypto.crypto_one_time(:aes_128_cbc, enc_key, iv, ciphertext, false)
-    do
-      {:ok, pkcs7_unpad(msg)}
+    computed_mac = Hash.sha256_hmac("BIE1" <> ephemeral_pubkey <> ciphertext, mac_key)
+
+    if constant_time_equal?(computed_mac, mac) do
+      case :crypto.crypto_one_time(:aes_128_cbc, enc_key, iv, ciphertext, false) do
+        msg when is_binary(msg) -> {:ok, pkcs7_unpad(msg)}
+        _ -> {:error, :decryption_failed}
+      end
+    else
+      {:error, :invalid_mac}
     end
   end
 
@@ -183,24 +188,36 @@ defmodule BSV.Message do
     Hash.sha256_sha256(<<b1::binary, prefix::binary, b2::binary, msg::binary>>)
   end
 
-  # Pads the message using PKCS7
+  # Pads the message using PKCS7 — always adds padding (full block when aligned)
   defp pkcs7_pad(msg) do
-    case rem(byte_size(msg), 16) do
-      0 -> msg
-      pad ->
-        pad = 16 - pad
-        msg <> :binary.copy(<<pad>>, pad)
+    pad = 16 - rem(byte_size(msg), 16)
+    msg <> :binary.copy(<<pad>>, pad)
+  end
+
+  # Unpads the message using PKCS7 — validates ALL padding bytes
+  defp pkcs7_unpad(msg) do
+    pad = :binary.last(msg)
+
+    if pad > 0 and pad <= 16 do
+      msg_len = byte_size(msg) - pad
+      <<body::binary-size(msg_len), padding::binary-size(pad)>> = msg
+
+      # Verify all padding bytes are equal to `pad`
+      if padding == :binary.copy(<<pad>>, pad) do
+        body
+      else
+        msg
+      end
+    else
+      msg
     end
   end
 
-  # Unpads the message using PKCS7
-  defp pkcs7_unpad(msg) do
-    case :binary.last(msg) do
-      pad when 0 < pad and pad < 16 ->
-        :binary.part(msg, 0, byte_size(msg) - pad)
-      _ ->
-        msg
-    end
+  # Constant-time binary comparison to prevent timing side-channels
+  defp constant_time_equal?(a, b) when byte_size(a) == byte_size(b) do
+    :crypto.hash_equals(a, b)
   end
+
+  defp constant_time_equal?(_a, _b), do: false
 
 end
