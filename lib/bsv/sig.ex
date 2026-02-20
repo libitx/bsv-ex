@@ -171,8 +171,14 @@ defmodule BSV.Sig do
   def verify(signature, %Tx{} = tx, vin, %TxOut{} = txout, %PubKey{} = pubkey) do
     sig_length = byte_size(signature) - 1
     <<sig::binary-size(sig_length), sighash_type>> = signature
-    message = sighash(tx, vin, txout, sighash_type)
-    Curvy.verify(sig, message, PubKey.to_binary(pubkey), hash: false)
+
+    # BSV requires SIGHASH_FORKID on all signatures
+    if (sighash_type &&& @sighash_forkid) == 0 do
+      false
+    else
+      message = sighash(tx, vin, txout, sighash_type)
+      Curvy.verify(sig, message, PubKey.to_binary(pubkey), hash: false)
+    end
   end
 
   # Double hashes the outpoints of the transaction inputs
